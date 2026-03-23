@@ -267,6 +267,24 @@ public class BoardView extends StackPane {
         }
     }
 
+    public void drawSubtleHint(int col, int row) {
+        double w = getWidth();
+        double h = getHeight();
+        if(w == 0) return;
+        double cellW = w / 9.0;
+        double cellH = h / 10.0;
+        double cx = (col + 0.5) * cellW;
+        double cy = (row + 0.5) * cellH;
+
+        double size = Math.min(cellW, cellH) * 0.15; // Very small dot
+
+        javafx.scene.shape.Circle dot = new javafx.scene.shape.Circle(cx + cellW*0.35, cy + cellH*0.35, size);
+        dot.setFill(Color.gray(0.5, 0.4)); // Grey with low opacity
+        dot.setStroke(Color.TRANSPARENT);
+
+        overlayPane.getChildren().add(dot);
+    }
+
     private void animateMoveTo(PieceView pv, int col, int row) {
         double w = getWidth();
         double h = getHeight();

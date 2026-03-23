@@ -258,4 +258,29 @@ public class Board {
         }
         return false;
     }
+
+    public Board copy() {
+        Board newBoard = new Board();
+        for (int i = 0; i < COLS; i++) {
+            for (int j = 0; j < ROWS; j++) {
+                Piece p = this.grid[i][j];
+                if (p != null) {
+                    Piece newPiece = null;
+                    switch (p.getType()) {
+                        case GENERAL: newPiece = new General(p.getColor(), i, j); break;
+                        case ADVISOR: newPiece = new Advisor(p.getColor(), i, j); break;
+                        case ELEPHANT: newPiece = new Elephant(p.getColor(), i, j); break;
+                        case HORSE: newPiece = new Horse(p.getColor(), i, j); break;
+                        case CHARIOT: newPiece = new Chariot(p.getColor(), i, j); break;
+                        case CANNON: newPiece = new Cannon(p.getColor(), i, j); break;
+                        case SOLDIER: newPiece = new Soldier(p.getColor(), i, j); break;
+                    }
+                    if (newPiece != null) {
+                        newBoard.setPiece(i, j, newPiece);
+                    }
+                }
+            }
+        }
+        return newBoard;
+    }
 }

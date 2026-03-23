@@ -17,24 +17,69 @@ public class XiangqiAI implements AIStrategy {
     private GameMode difficulty;
     private Random random = new Random();
 
-    // Piece values (Simple)
-    private static final int VAL_SOLDIER = 10;
-    private static final int VAL_ADVISOR = 20;
-    private static final int VAL_ELEPHANT = 20;
-    private static final int VAL_HORSE = 40;
-    private static final int VAL_CANNON = 45;
-    private static final int VAL_CHARIOT = 90;
-    private static final int VAL_GENERAL = 10000;
+    // Piece values
+    private static final int VAL_SOLDIER = 100;
+    private static final int VAL_ADVISOR = 200;
+    private static final int VAL_ELEPHANT = 200;
+    private static final int VAL_HORSE = 450;
+    private static final int VAL_CANNON = 500;
+    private static final int VAL_CHARIOT = 1000;
+    private static final int VAL_GENERAL = 99999;
 
-    // Position Tables (Simplified for brevity, usually 10x9 arrays)
-    // Positive values for good positions
-    private static final int[][] POSITION_SOLDIER = {
-        {0, 0, 0, 0, 0, 0, 0, 0, 0},
-        {0, 0, 0, 0, 0, 0, 0, 0, 0}, // River
-        {0, 0, 0, 0, 0, 0, 0, 0, 0},
-        {10, 10, 20, 30, 20, 10, 10, 0, 0}, // Crossed river
-        {20, 20, 40, 50, 40, 20, 20, 0, 0}, // Approaching General
+    // Piece-Square Tables (Relative to side: Rank 0 is Back Rank, Rank 9 is Enemy Back Rank)
+    // 10 Ranks x 9 Files flattened
+    private static final int[] PST_SOLDIER = {
+        0,  0,  0,  0,  0,  0,  0,  0,  0, // Rank 0
+        0,  0,  0,  0,  0,  0,  0,  0,  0,
+        0,  0,  0,  0,  0,  0,  0,  0,  0,
+        0,  0,  0,  0,  0,  0,  0,  0,  0,
+       10,  0, 20,  0, 20,  0, 20,  0, 10, // Rank 4 (River Bank)
+       60, 80,100,120,140,120,100, 80, 60, // Rank 5 (Crossed)
+       70, 90,110,130,150,130,110, 90, 70,
+       80,100,120,140,160,140,120,100, 80,
+       90,110,130,150,170,150,130,110, 90,
+        0,  0,  0,  0,  0,  0,  0,  0,  0  // Rank 9
     };
+
+    private static final int[] PST_HORSE = {
+        0, -20,  0,  0,  0,  0,  0, -20,  0,
+        0,  20,  0,  5,  5,  0, 20,   0,  0,
+        0,  20, 20, 20, 20, 20, 20,  20,  0,
+       10,  30, 40, 40, 40, 40, 30,  10, 10,
+       10,  40, 50, 60, 60, 60, 50,  40, 10,
+       20,  50, 70, 80, 80, 80, 70,  50, 20,
+       20,  50, 70, 80, 80, 80, 70,  50, 20,
+       20,  50, 70, 80, 80, 80, 70,  50, 20,
+       10,  30, 40, 40, 40, 40, 30,  10, 10,
+        0, -20,  0,  0,  0,  0,  0, -20,  0
+    };
+
+    private static final int[] PST_CANNON = {
+        0,  0,  10, 0,  20, 0,  10, 0,  0,
+        0,  20, 30, 0,  40, 0,  30, 20, 0,
+        0,  20, 30, 0,  40, 0,  30, 20, 0,
+        0,  20, 30, 0,  40, 0,  30, 20, 0,
+        0,  20, 30, 0,  40, 0,  30, 20, 0, // River
+        0,  20, 30, 0,  40, 0,  30, 20, 0,
+        0,  20, 30, 0,  40, 0,  30, 20, 0,
+        10, 30, 50, 60, 70, 60, 50, 30, 10,
+        20, 40, 60, 70, 80, 70, 60, 40, 20,
+        20, 40, 60, 70, 80, 70, 60, 40, 20
+    };
+
+    private static final int[] PST_CHARIOT = {
+        0,  0,  0,  0,  0,  0,  0,  0,  0,
+       20, 30, 30, 40, 40, 40, 30, 30, 20,
+       30, 40, 50, 60, 60, 60, 50, 40, 30,
+       40, 50, 60, 70, 70, 70, 60, 50, 40,
+       50, 60, 70, 80, 80, 80, 70, 60, 50,
+       60, 70, 80, 90, 90, 90, 80, 70, 60,
+       70, 80, 90, 100,100,100,90, 80, 70,
+       80, 90, 100,110,110,110,100, 90, 80,
+       90, 100,110,120,120,120,110, 100,90,
+       50, 70, 80, 80, 80, 80, 80, 70,  50
+    };
+
     // ... other tables would cover full board
 
     public XiangqiAI(GameMode difficulty) {
@@ -46,35 +91,32 @@ public class XiangqiAI implements AIStrategy {
         long startTime = System.currentTimeMillis();
         Move bestMove = null;
 
-        // 1. Check Opening Book first (randomness integrated in book)
-        if (difficulty != GameMode.PVE_EASY) { // Apply book mainly for Medium/Hard, or even Easy if desired
-             // Simple heuristic: if fewer than X pieces moved or just check book availability
-             // For now, just check if book has a move
+        // 1. Check Opening Book
+        if (difficulty != GameMode.PVE_EASY) {
              Move bookMove = openingEngine.getRecommendedMove(board, myColor);
              if (bookMove != null) {
-                 System.out.println("Opening Book Move Selected");
+                 System.out.println("Opening Book Move: " + (bookMove.startX)+","+(bookMove.startY) + " -> " + (bookMove.endX)+","+(bookMove.endY));
                  return bookMove;
              }
         }
 
         if (difficulty == GameMode.PVE_EASY) {
-            // Easy: Random valid move or shallow search with high randomness
-            List<Move> validMoves = board.getAllValidMoves(myColor);
-            if (!validMoves.isEmpty()) {
-                // Easy: 80% random, 20% smart?
-                // Constraint says: "Easy: Ngẫu nhiên nhiều hơn (chọn cả nước đi trung bình)"
-                // Let's use score-based random selection
-                bestMove = findBestMoveWithRandomness(board, myColor, 1, 0.3); // Depth 1, 30% margin
-            }
+            bestMove = findBestMoveWithRandomness(board, myColor, 2, 0.3);
         } else if (difficulty == GameMode.PVE_MEDIUM) {
-            // Medium: Randomness with smaller margin
-            bestMove = findBestMoveWithRandomness(board, myColor, 3, 0.1); // Depth 3, 10% margin
+            bestMove = findBestMoveWithRandomness(board, myColor, 3, 0.1);
         } else {
-            // Hard: Very small margin or best
-            bestMove = findBestMoveWithRandomness(board, myColor, 4, 0.02); // Depth 4, 2% margin
+            // Hard / Hint: Depth 5
+            bestMove = findBestMoveWithRandomness(board, myColor, 5, 0.02);
         }
 
         System.out.println("AI Thought Time: " + (System.currentTimeMillis() - startTime) + "ms");
+
+        if (bestMove != null) {
+             System.out.println("AI Suggests: " + bestMove.startX + "," + bestMove.startY +
+                                " -> " + bestMove.endX + "," + bestMove.endY +
+                                " (Score: " + evaluate(board, myColor) + ")"); // Approx score
+        }
+
         return bestMove;
     }
 
@@ -277,8 +319,7 @@ public class XiangqiAI implements AIStrategy {
             for (int j = 0; j < Board.ROWS; j++) {
                 Piece p = board.getPiece(i, j);
                 if (p != null) {
-                    int val = getPieceValue(p);
-                    // Add position bonus here if Hard mode
+                    int val = getPieceSquareValue(p, i, j);
 
                     if (p.getColor() == myColor) {
                         score += val;
@@ -289,6 +330,40 @@ public class XiangqiAI implements AIStrategy {
             }
         }
         return score;
+    }
+
+    private int getPieceSquareValue(Piece p, int x, int y) {
+        int baseVal = getPieceValue(p);
+
+        // Calculate Rank/File from piece perspective
+        // Red is at bottom (Rows 7-9 initially). Forward is decreasing Y.
+        // Black is at top (Rows 0-2 initially). Forward is increasing Y.
+        // PST arrays are defined from "Back Rank" (Index 0) to "Enemy Back Rank" (Index 9).
+
+        int row = (p.getColor() == PieceColor.RED) ? (9 - y) : y;
+        int col = x; // Symmetric usually, or mirror if side dependent. Assuming symmetric for now.
+
+        int pstIdx = row * 9 + col;
+        int positionBonus = 0;
+
+        switch (p.getType()) {
+            case SOLDIER:
+                if (pstIdx >= 0 && pstIdx < PST_SOLDIER.length) positionBonus = PST_SOLDIER[pstIdx];
+                break;
+            case HORSE:
+                if (pstIdx >= 0 && pstIdx < PST_HORSE.length) positionBonus = PST_HORSE[pstIdx];
+                break;
+            case CANNON:
+                if (pstIdx >= 0 && pstIdx < PST_CANNON.length) positionBonus = PST_CANNON[pstIdx];
+                break;
+            case CHARIOT:
+                if (pstIdx >= 0 && pstIdx < PST_CHARIOT.length) positionBonus = PST_CHARIOT[pstIdx];
+                break;
+            default:
+                positionBonus = 0;
+        }
+
+        return baseVal + positionBonus;
     }
 
     private int getPieceValue(Piece p) {

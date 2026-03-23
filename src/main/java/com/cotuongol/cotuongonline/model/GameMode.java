@@ -5,6 +5,7 @@ public enum GameMode {
     PVE_EASY("AI (Easy)"),
     PVE_MEDIUM("AI (Medium)"),
     PVE_HARD("AI (Hard)"),
+    AI_VS_AI("AI vs AI"),
     STUDY("Study Mode"),
     ONLINE_PVP("Online (PvP)");
 
