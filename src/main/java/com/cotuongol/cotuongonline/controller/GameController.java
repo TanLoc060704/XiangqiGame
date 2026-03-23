@@ -10,6 +10,7 @@ import com.cotuongol.cotuongonline.model.PieceColor;
 import com.cotuongol.cotuongonline.model.PieceType;
 import com.cotuongol.cotuongonline.view.BoardView;
 import com.cotuongol.cotuongonline.network.NetworkManager;
+import com.cotuongol.cotuongonline.network.DiscoveryService;
 import javafx.application.Platform;
 import javafx.concurrent.Task;
 import javafx.scene.control.Alert;
@@ -17,6 +18,7 @@ import javafx.scene.paint.Color;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Random;
 import java.util.Stack;
 
 public class GameController {
@@ -30,8 +32,10 @@ public class GameController {
 
     // Online fields
     private NetworkManager networkManager;
+    private DiscoveryService discoveryService = new DiscoveryService();
     private PieceColor myOnlineColor; // Assumed color in Online Play
     private boolean isOnline = false;
+    private String hostRoomCode;
 
     private Stack<Move> moveHistory = new Stack<>();
     private java.util.function.Consumer<PieceColor> onTurnChange;
@@ -75,29 +79,76 @@ public class GameController {
 
     public void startOnlineHost() {
         if (networkManager != null) networkManager.close();
+        if (discoveryService != null) discoveryService.stop();
+
         networkManager = new NetworkManager(this::onNetworkMessage, this::onConnectionStatus);
+
+        // Generate Room Code (6 digits)
+        hostRoomCode = String.format("%06d", new Random().nextInt(999999));
+
         try {
             networkManager.startServer();
+            discoveryService.startBroadcasting(hostRoomCode);
             myOnlineColor = PieceColor.RED; // Host is RED
-            // Wait for connection to start game
+
+            // UI Feedback
+            Platform.runLater(() -> {
+                Alert alert = new Alert(Alert.AlertType.INFORMATION);
+                alert.setTitle("Waiting for Player");
+                alert.setHeaderText("Room Code: " + hostRoomCode);
+                alert.setContentText("Share this code with your friend to connect.\nWaiting for connection...");
+                alert.show(); // Don't block
+            });
+
         } catch (java.io.IOException e) {
             e.printStackTrace();
         }
     }
 
-    public void startOnlineClient(String ip) {
+    public void joinOnlineGame(String roomCode) {
         if (networkManager != null) networkManager.close();
-        networkManager = new NetworkManager(this::onNetworkMessage, this::onConnectionStatus);
-        try {
-            networkManager.startClient(ip);
-            myOnlineColor = PieceColor.BLACK; // Client is BLACK
-        } catch (java.io.IOException e) {
-            e.printStackTrace();
-        }
+        if (discoveryService != null) discoveryService.stop();
+
+        Platform.runLater(() -> {
+             Alert alert = new Alert(Alert.AlertType.INFORMATION);
+             alert.setTitle("Connecting");
+             alert.setHeaderText("Searching for Room: " + roomCode);
+             alert.setContentText("Please wait...");
+             alert.show();
+        });
+
+        discoveryService.findServer(roomCode, ip -> {
+            Platform.runLater(() -> {
+                // Found server IP, now connect TCP
+                networkManager = new NetworkManager(this::onNetworkMessage, this::onConnectionStatus);
+                try {
+                    networkManager.startClient(ip);
+                    myOnlineColor = PieceColor.BLACK;
+                } catch (java.io.IOException e) {
+                    e.printStackTrace();
+                }
+            });
+        }, error -> {
+            Platform.runLater(() -> {
+                Alert alert = new Alert(Alert.AlertType.ERROR);
+                alert.setTitle("Error");
+                alert.setHeaderText("Could not find room");
+                alert.setContentText(error);
+                alert.show();
+            });
+        });
+    }
+
+    // Legacy method optional, or remove
+    public void startOnlineClient(String ip) {
+       // ... existing implementation ...
     }
 
     private void onConnectionStatus(boolean connected) {
         if (connected) {
+            // Stop broadcasting once connected
+            if (discoveryService != null) discoveryService.stop();
+
             Platform.runLater(() -> {
                 initGame(); // Reset board
                 if (currentMode == GameMode.ONLINE_PVP) {

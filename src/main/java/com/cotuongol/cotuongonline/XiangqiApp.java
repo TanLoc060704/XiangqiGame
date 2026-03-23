@@ -66,17 +66,36 @@ public class XiangqiApp extends Application {
         cbGameMode.setStyle("-fx-base: #4a4a4a; -fx-text-fill: white;"); // Simple dark style
 
         // Online Controls (Hidden by default)
-        javafx.scene.control.TextField txtIp = new javafx.scene.control.TextField("127.0.0.1");
-        txtIp.setPromptText("Host IP");
-        txtIp.setPrefWidth(100);
+        javafx.scene.control.TextField txtRoomCode = new javafx.scene.control.TextField();
+        txtRoomCode.setPromptText("Room Code");
+        txtRoomCode.setPrefWidth(100);
+        // Force numeric only and max 6 chars
+        txtRoomCode.textProperty().addListener((observable, oldValue, newValue) -> {
+            if (!newValue.matches("\\d*")) {
+                txtRoomCode.setText(newValue.replaceAll("[^\\d]", ""));
+            }
+            if (txtRoomCode.getText().length() > 6) {
+                txtRoomCode.setText(txtRoomCode.getText().substring(0, 6));
+            }
+        });
 
-        javafx.scene.control.Button btnHost = new javafx.scene.control.Button("Host");
+        javafx.scene.control.Button btnHost = new javafx.scene.control.Button("Create Room");
         btnHost.setOnAction(e -> controller.startOnlineHost());
 
-        javafx.scene.control.Button btnJoin = new javafx.scene.control.Button("Join");
-        btnJoin.setOnAction(e -> controller.startOnlineClient(txtIp.getText()));
+        javafx.scene.control.Button btnJoin = new javafx.scene.control.Button("Join Room");
+        btnJoin.setOnAction(e -> {
+            String code = txtRoomCode.getText();
+            if (code.length() == 6) {
+                controller.joinOnlineGame(code);
+            } else {
+                javafx.scene.control.Alert alert = new javafx.scene.control.Alert(javafx.scene.control.Alert.AlertType.WARNING);
+                alert.setTitle("Invalid Code");
+                alert.setHeaderText("Please enter a valid 6-digit Room Code");
+                alert.show();
+            }
+        });
 
-        javafx.scene.layout.HBox onlineBox = new javafx.scene.layout.HBox(5, txtIp, btnHost, btnJoin);
+        javafx.scene.layout.HBox onlineBox = new javafx.scene.layout.HBox(5, txtRoomCode, btnHost, btnJoin);
         onlineBox.setVisible(false);
         onlineBox.setManaged(false);
 
