@@ -40,10 +40,20 @@ public class NetworkManager {
 
     public void startClient(String host) throws IOException {
         isServer = false;
+
+        // Simple IP validation check
+        if (host == null || !host.matches("\\d{1,3}\\.\\d{1,3}\\.\\d{1,3}\\.\\d{1,3}") && !host.equals("localhost")) {
+             System.out.println("Invalid IP format: " + host);
+             if (onConnectionStatus != null) onConnectionStatus.accept(false);
+             return;
+        }
+
         // Connecting in thread to avoid freezing UI if IP is bad
         new Thread(() -> {
             try {
-                socket = new Socket(host, 8888);
+                socket = new Socket();
+                socket.connect(new java.net.InetSocketAddress(host, 8888), 5000); // 5 sec timeout
+
                 if (onConnectionStatus != null) onConnectionStatus.accept(true);
                 setupStreams();
             } catch (IOException e) {

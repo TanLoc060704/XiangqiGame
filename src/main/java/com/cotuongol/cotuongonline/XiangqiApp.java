@@ -154,4 +154,10 @@ public class XiangqiApp extends Application {
         primaryStage.setScene(scene);
         primaryStage.show();
     }
+
+    public static void main(String[] args) {
+        // Prioritize IPv4 to avoid "Network is unreachable" errors on some Windows machines
+        System.setProperty("java.net.preferIPv4Stack", "true");
+        launch(args);
+    }
 }
