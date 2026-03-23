@@ -186,6 +186,16 @@ public class GameController {
                 if (p != null) {
                     executeMove(p, x2, y2); // This will switch turn and enable input
                 }
+            } else if (msg.equals("DRAW_REQUEST")) {
+                // Handle draw request
+                handleDrawRequest();
+            } else if (msg.equals("DRAW_ACCEPT")) {
+                // Opponent accepted draw
+                showGameOver(null, "Hòa cờ (Thỏa thuận).");
+                boardView.setDisable(true);
+            } else if (msg.equals("DRAW_DECLINE")) {
+                // Opponent declined draw
+                boardView.showTemporaryNotification("Opponent declined the draw request.");
             }
         });
     }
@@ -502,6 +512,49 @@ public class GameController {
 
     public void setOnTurnChange(java.util.function.Consumer<PieceColor> onTurnChange) {
         this.onTurnChange = onTurnChange;
+    }
+
+    // Draw Request Logic
+    public void requestDraw() {
+        if (currentMode == GameMode.ONLINE_PVP && isOnline) {
+            // Send request to opponent
+            if (networkManager != null) {
+                networkManager.sendMessage("DRAW_REQUEST");
+                boardView.showTemporaryNotification("Sent Draw Request...");
+            }
+        } else if (isAITurn()) {
+            // Ask AI
+            // We assume it's player's turn to ask, or player asks while AI is thinking?
+            // Player asks draw.
+            if (aiStrategy != null && aiStrategy.shouldAcceptDraw(board, myOnlineColor == null ? currentTurn : myOnlineColor)) {
+                 // AI Accepts
+                 showGameOver(null, "Hòa cờ (AI chấp nhận cầu hòa).");
+                 boardView.setDisable(true);
+            } else {
+                 // AI Refuses
+                 boardView.showTemporaryNotification("AI refused draw.");
+            }
+        }
+    }
+
+    private void handleDrawRequest() {
+        Platform.runLater(() -> {
+            javafx.scene.control.Alert alert = new javafx.scene.control.Alert(javafx.scene.control.Alert.AlertType.CONFIRMATION);
+            alert.setTitle("Draw Request");
+            alert.setHeaderText("Opponent requests a draw.");
+            alert.setContentText("Do you accept?");
+
+            java.util.Optional<javafx.scene.control.ButtonType> result = alert.showAndWait();
+            if (result.isPresent() && result.get() == javafx.scene.control.ButtonType.OK) {
+                // Accept
+                if (networkManager != null) networkManager.sendMessage("DRAW_ACCEPT");
+                showGameOver(null, "Hòa cờ (Thỏa thuận).");
+                boardView.setDisable(true);
+            } else {
+                // Decline
+                if (networkManager != null) networkManager.sendMessage("DRAW_DECLINE");
+            }
+        });
     }
 
     private void switchTurn() {

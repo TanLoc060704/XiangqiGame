@@ -129,6 +129,10 @@ public class XiangqiApp extends Application {
         btnUndo.getStyleClass().add("button");
         btnUndo.setOnAction(e -> controller.undo());
 
+        javafx.scene.control.Button btnDraw = new javafx.scene.control.Button("Draw");
+        btnDraw.getStyleClass().add("button");
+        btnDraw.setOnAction(e -> controller.requestDraw());
+
         javafx.scene.control.Label lblTurn = new javafx.scene.control.Label("Turn: RED");
         lblTurn.getStyleClass().add("label-info");
 
@@ -142,7 +146,7 @@ public class XiangqiApp extends Application {
             }
         });
 
-        controls.getChildren().addAll(cbGameMode, onlineBox, btnNewGame, btnUndo, btnClear, lblTurn);
+        controls.getChildren().addAll(cbGameMode, onlineBox, btnNewGame, btnUndo, btnDraw, btnClear, lblTurn);
         root.setBottom(controls);
 
         Scene scene = new Scene(root, 1024, 768); // Set default size to ensure layout triggers

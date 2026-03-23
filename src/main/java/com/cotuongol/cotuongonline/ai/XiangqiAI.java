@@ -7,8 +7,11 @@ import com.cotuongol.cotuongonline.model.Piece;
 import com.cotuongol.cotuongonline.model.PieceColor;
 import com.cotuongol.cotuongonline.model.PieceType;
 
+import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
 import java.util.Random;
+import java.util.stream.Collectors;
 
 public class XiangqiAI implements AIStrategy {
     private GameMode difficulty;
@@ -43,22 +46,102 @@ public class XiangqiAI implements AIStrategy {
         long startTime = System.currentTimeMillis();
         Move bestMove = null;
 
+        // 1. Check Opening Book first (randomness integrated in book)
+        if (difficulty != GameMode.PVE_EASY) { // Apply book mainly for Medium/Hard, or even Easy if desired
+             // Simple heuristic: if fewer than X pieces moved or just check book availability
+             // For now, just check if book has a move
+             Move bookMove = openingEngine.getRecommendedMove(board, myColor);
+             if (bookMove != null) {
+                 System.out.println("Opening Book Move Selected");
+                 return bookMove;
+             }
+        }
+
         if (difficulty == GameMode.PVE_EASY) {
+            // Easy: Random valid move or shallow search with high randomness
             List<Move> validMoves = board.getAllValidMoves(myColor);
             if (!validMoves.isEmpty()) {
-                bestMove = validMoves.get(random.nextInt(validMoves.size()));
+                // Easy: 80% random, 20% smart?
+                // Constraint says: "Easy: Ngẫu nhiên nhiều hơn (chọn cả nước đi trung bình)"
+                // Let's use score-based random selection
+                bestMove = findBestMoveWithRandomness(board, myColor, 1, 0.3); // Depth 1, 30% margin
             }
         } else if (difficulty == GameMode.PVE_MEDIUM) {
-            // Minimax Depth 2-3
-            bestMove = minimaxRoot(board, myColor, 3);
+            // Medium: Randomness with smaller margin
+            bestMove = findBestMoveWithRandomness(board, myColor, 3, 0.1); // Depth 3, 10% margin
         } else {
-            // Alpha-Beta Depth 4+
-            bestMove = alphaBetaRoot(board, myColor, 4);
+            // Hard: Very small margin or best
+            bestMove = findBestMoveWithRandomness(board, myColor, 4, 0.02); // Depth 4, 2% margin
         }
 
         System.out.println("AI Thought Time: " + (System.currentTimeMillis() - startTime) + "ms");
         return bestMove;
     }
+
+    private Move findBestMoveWithRandomness(Board board, PieceColor myColor, int depth, double marginPercent) {
+        List<Move> moves = board.getAllValidMoves(myColor);
+        if (moves.isEmpty()) return null;
+
+        List<MoveScore> scoredMoves = new ArrayList<>();
+        int maxScore = Integer.MIN_VALUE;
+
+        // 1. Score all top-level moves
+        for (Move move : moves) {
+            makeMove(board, move);
+            // Evaluate using Minimax/Alphabeta for the resulting state (which is opponent's turn)
+            // So we call minimize
+            int score;
+            if (depth <= 1) {
+                // Simple eval if depth 1
+                score = evaluate(board, myColor);
+                // But wait, if depth=1, we made a move, now we evaluate "board".
+                // evaluate() returns score from viewpoint of "myColor".
+                // If I made a move, the board state is good for me?
+                // Yes.
+            } else {
+                // For deeper search, we want the Min value of the opponent
+                score = (difficulty == GameMode.PVE_HARD)
+                        ? alphaBeta(board, depth - 1, Integer.MIN_VALUE, Integer.MAX_VALUE, false, myColor)
+                        : minimax(board, depth - 1, false, myColor);
+            }
+
+            undoMove(board, move);
+
+            scoredMoves.add(new MoveScore(move, score));
+            if (score > maxScore) {
+                maxScore = score;
+            }
+        }
+
+        // 2. Filter moves within margin
+        // Margin logic: if maxScore is 100, margin 0.1 means allow >= 90.
+        // What if maxScore is negative? -100. 10% of abs(100)?
+        // 100 - (100 * 0.1) = 90.
+        // -100 - (100 * 0.1) = -110? No, we want "close to best".
+        // Threshold = maxScore - (abs(maxScore) * margin) - constant_buffer?
+        // Let's use a dynamic threshold.
+
+        final int fMaxScore = maxScore;
+        double thresholdDiff = Math.abs(maxScore) * marginPercent + 50; // +50 base points buffer
+
+        List<Move> candidates = scoredMoves.stream()
+                .filter(ms -> ms.score >= fMaxScore - thresholdDiff)
+                .map(ms -> ms.move)
+                .collect(Collectors.toList());
+
+        if (candidates.isEmpty()) return moves.get(0); // Should not happen
+
+        // 3. Pick random
+        return candidates.get(random.nextInt(candidates.size()));
+    }
+
+    private static class MoveScore {
+        Move move;
+        int score;
+        public MoveScore(Move move, int score) { this.move = move; this.score = score; }
+    }
+
+    private OpeningEngine openingEngine = new OpeningEngine();
 
     // --- Medium: Minimax ---
     private Move minimaxRoot(Board board, PieceColor myColor, int depth) {
@@ -219,5 +302,22 @@ public class XiangqiAI implements AIStrategy {
             case SOLDIER: return VAL_SOLDIER;
             default: return 0;
         }
+    }
+
+    @Override
+    public boolean shouldAcceptDraw(Board board, PieceColor myColor) {
+        int myScore = evaluate(board, myColor);
+        // AI accepts if score is balanced (-50 to +50) or losing (-infinity to +50)
+        // Or strictly if score < 100 (not winning by much)
+        // Adjust logic:
+        // Accept if score <= 50 (Balanced or AI losing/AI thinks it's drawish)
+        // Start simple.
+
+        // Also check insufficient material (e.g. only General + Advisors/Elephants)
+        // But simple score check might suffice if piece values are handled well.
+
+        // Let's say advantage of "One Chariot" is 90.
+        // If advantage is less than a half a horse (20), accept draw.
+        return myScore < 30;
     }
 }

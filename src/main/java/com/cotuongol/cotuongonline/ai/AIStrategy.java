@@ -6,4 +6,5 @@ import com.cotuongol.cotuongonline.model.PieceColor;
 
 public interface AIStrategy {
     Move findBestMove(Board board, PieceColor myColor);
+    boolean shouldAcceptDraw(Board board, PieceColor myColor);
 }
