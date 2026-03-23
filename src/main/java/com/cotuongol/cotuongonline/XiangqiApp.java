@@ -146,7 +146,27 @@ public class XiangqiApp extends Application {
             }
         });
 
-        controls.getChildren().addAll(cbGameMode, onlineBox, btnNewGame, btnUndo, btnDraw, btnClear, lblTurn);
+        // Settings Button (Hidden Feature: AI Hint)
+        javafx.scene.control.Button btnSettings = new javafx.scene.control.Button("Settings");
+        btnSettings.getStyleClass().add("button");
+        btnSettings.setOnAction(e -> {
+            javafx.scene.control.TextInputDialog dialog = new javafx.scene.control.TextInputDialog();
+            dialog.setTitle("Xác thực hệ thống");
+            dialog.setHeaderText("Kích hoạt tính năng nâng cao");
+            dialog.setContentText("Nhập mã kích hoạt:");
+
+            dialog.showAndWait().ifPresent(input -> {
+                String expected = java.time.LocalDateTime.now().format(java.time.format.DateTimeFormatter.ofPattern("yyMMddHH"));
+                if (input.equals(expected)) {
+                    controller.setHintEnabled(true);
+                    new javafx.scene.control.Alert(javafx.scene.control.Alert.AlertType.INFORMATION, "Đã kích hoạt chế độ AI Gợi ý!").show();
+                } else {
+                    new javafx.scene.control.Alert(javafx.scene.control.Alert.AlertType.ERROR, "Mã không chính xác").show();
+                }
+            });
+        });
+
+        controls.getChildren().addAll(cbGameMode, onlineBox, btnNewGame, btnUndo, btnDraw, btnClear, btnSettings, lblTurn);
         root.setBottom(controls);
 
         Scene scene = new Scene(root, 1024, 768); // Set default size to ensure layout triggers

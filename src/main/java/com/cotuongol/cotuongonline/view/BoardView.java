@@ -90,7 +90,7 @@ public class BoardView extends StackPane {
 
     private void draw() {
         drawGrid();
-        refresh(); // Re-place pieces
+        refreshPieces();
     }
 
     private void drawGrid() {
@@ -166,7 +166,7 @@ public class BoardView extends StackPane {
         gc.restore();
     }
 
-    public void refresh() {
+    public void refreshPieces() {
         double w = getWidth();
         double h = getHeight();
         if (w == 0 || h == 0) return;
@@ -241,8 +241,30 @@ public class BoardView extends StackPane {
             ft.setOnFinished(e -> piecesPane.getChildren().remove(pv));
             ft.play();
         }
+    }
 
+    public void clearOverlay() {
         overlayPane.getChildren().clear();
+    }
+
+    public void drawHint(int col, int row, Color color) {
+        highlightCell(col, row, color);
+        // Add pulsating animation to the last added node (the hint rectangle)
+        if (!overlayPane.getChildren().isEmpty()) {
+            javafx.scene.Node lastNode = overlayPane.getChildren().get(overlayPane.getChildren().size() - 1);
+            if (lastNode instanceof javafx.scene.shape.Rectangle) {
+                // Add Glow effect
+                javafx.scene.effect.Glow glow = new javafx.scene.effect.Glow(0.6);
+                lastNode.setEffect(glow);
+
+                javafx.animation.FadeTransition ft = new javafx.animation.FadeTransition(javafx.util.Duration.millis(800), lastNode);
+                ft.setFromValue(0.4);
+                ft.setToValue(1.0);
+                ft.setCycleCount(javafx.animation.Animation.INDEFINITE);
+                ft.setAutoReverse(true);
+                ft.play();
+            }
+        }
     }
 
     private void animateMoveTo(PieceView pv, int col, int row) {
@@ -272,7 +294,7 @@ public class BoardView extends StackPane {
             pv.setTranslateY(currentVisualY - targetY);
 
             // Animate translation to 0 (which lands at targetX, targetY)
-            javafx.animation.TranslateTransition tt = new javafx.animation.TranslateTransition(javafx.util.Duration.millis(300), pv);
+            javafx.animation.TranslateTransition tt = new javafx.animation.TranslateTransition(javafx.util.Duration.millis(500), pv);
             tt.setToX(0);
             tt.setToY(0);
             tt.setInterpolator(javafx.animation.Interpolator.EASE_BOTH);

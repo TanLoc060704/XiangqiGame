@@ -40,6 +40,9 @@ public class GameController {
     private Stack<Move> moveHistory = new Stack<>();
     private java.util.function.Consumer<PieceColor> onTurnChange;
 
+    private boolean isHintEnabled = false;
+    private Move hintMove = null;
+
     public GameController(Board board, BoardView boardView) {
         this.board = board;
         this.boardView = boardView;
@@ -201,13 +204,24 @@ public class GameController {
     }
 
     private void updateView() {
-        boardView.refresh();
+        boardView.refreshPieces();
+        updateOverlay();
+    }
+
+    private void updateOverlay() {
+        boardView.clearOverlay();
         if (selectedPiece != null) {
             boardView.highlightCell(selectedPiece.getX(), selectedPiece.getY(), Color.YELLOW);
             List<Point> extensions = getValidMoves(selectedPiece);
             for (Point p : extensions) {
                 boardView.highlightCell(p.x, p.y, Color.GREEN);
             }
+        }
+
+        // Hint display logic
+        if (hintMove != null) {
+            boardView.drawHint(hintMove.startX, hintMove.startY, Color.web("#9370db"));
+            boardView.drawHint(hintMove.endX, hintMove.endY, Color.web("#9370db"));
         }
     }
 
@@ -329,6 +343,12 @@ public class GameController {
             // NEW: Check Game State (Check/Checkmate) for the NEW currentTurn (Opponent)
             checkGameState();
 
+            // === HINT LOGIC ===
+            if (isHintEnabled && !isAITurn() && !boardView.isDisabled()) {
+                requestHint();
+            }
+            // ==================
+
             if (isOnline) {
                 // If I just moved, currentTurn is now opponent.
                 // boardView should be disabled if currentTurn != myOnlineColor
@@ -408,9 +428,19 @@ public class GameController {
         Task<Move> aiTask = new Task<>() {
             @Override
             protected Move call() throws Exception {
-                // Simulating thinking time if too fast
-                // Thread.sleep(500);
-                return aiStrategy.findBestMove(board, currentTurn);
+                long startTime = System.currentTimeMillis();
+
+                // Calculate bes move
+                Move bestMove = aiStrategy.findBestMove(board, currentTurn);
+
+                // Simulate thinking time (Minimum 1.5s delay)
+                long elapsed = System.currentTimeMillis() - startTime;
+                long minDelay = 1500;
+                if (elapsed < minDelay) {
+                    Thread.sleep(minDelay - elapsed);
+                }
+
+                return bestMove;
             }
         };
 
@@ -588,6 +618,41 @@ public class GameController {
             }
         }
         return moves;
+    }
+
+    public void setHintEnabled(boolean enabled) {
+        this.isHintEnabled = enabled;
+        if (enabled && !isAIThinking) {
+            requestHint();
+        } else {
+            hintMove = null;
+            updateView();
+        }
+    }
+
+    private void requestHint() {
+        if (!isHintEnabled || isAITurn()) {
+            hintMove = null;
+            updateView();
+            return;
+        }
+
+        Task<Move> hintTask = new Task<>() {
+            @Override
+            protected Move call() throws Exception {
+                // Use existing AI or fallback to Hard AI for hints
+                AIStrategy hintStrategy = (aiStrategy != null) ? aiStrategy : new XiangqiAI(GameMode.PVE_HARD);
+                return hintStrategy.findBestMove(board, currentTurn);
+            }
+        };
+
+        hintTask.setOnSucceeded(e -> {
+            hintMove = hintTask.getValue();
+            updateOverlay();
+        });
+
+        // Don't block UI
+        new Thread(hintTask).start();
     }
 
     private static class Point {
