@@ -8,6 +8,12 @@ import javafx.application.Application;
 import javafx.scene.Scene;
 import javafx.scene.layout.BorderPane;
 import javafx.stage.Stage;
+import javafx.scene.control.Label;
+import javafx.scene.layout.HBox;
+import javafx.scene.layout.VBox;
+import javafx.scene.text.Font;
+import javafx.scene.paint.Color;
+import javafx.geometry.Pos;
 
 public class XiangqiApp extends Application {
 
@@ -48,10 +54,57 @@ public class XiangqiApp extends Application {
         boardView.prefWidthProperty().bind(constrainedW);
         boardView.prefHeightProperty().bind(constrainedW.divide(0.9));
 
-        root.setCenter(boardContainer);
-
         // Initialize Controller
         GameController controller = new GameController(board, boardView);
+
+        // Player Info & Timers
+        Label lblBlackTimer = new Label("00:60");
+        lblBlackTimer.setFont(Font.font("Monospaced", 20));
+        lblBlackTimer.setTextFill(Color.BLACK);
+
+        Label lblBlackName = new Label("BLACK");
+        lblBlackName.setFont(Font.font("Arial", javafx.scene.text.FontWeight.BOLD, 16));
+        lblBlackName.setTextFill(Color.BLACK);
+
+        HBox blackInfo = new HBox(20, lblBlackName, lblBlackTimer);
+        blackInfo.setAlignment(Pos.CENTER);
+        blackInfo.setPadding(new javafx.geometry.Insets(10));
+        blackInfo.setStyle("-fx-background-color: #ddd; -fx-background-radius: 0 0 10 10;");
+
+        Label lblRedTimer = new Label("00:60");
+        lblRedTimer.setFont(Font.font("Monospaced", 20));
+        lblRedTimer.setTextFill(Color.BLACK);
+
+        Label lblRedName = new Label("RED");
+        lblRedName.setFont(Font.font("Arial", javafx.scene.text.FontWeight.BOLD, 16));
+        lblRedName.setTextFill(Color.RED);
+
+        HBox redInfo = new HBox(20, lblRedName, lblRedTimer);
+        redInfo.setAlignment(Pos.CENTER);
+        redInfo.setPadding(new javafx.geometry.Insets(10));
+        redInfo.setStyle("-fx-background-color: #ddd; -fx-background-radius: 10 10 0 0;");
+
+        // Pass labels to controller
+        controller.setTimerLabels(lblRedTimer, lblBlackTimer);
+
+        // Layout Structure
+        VBox mainLayout = new VBox(10);
+        mainLayout.setAlignment(Pos.CENTER);
+        mainLayout.setStyle("-fx-background-color: #2b2b2b;");
+
+        // Add elements to main layout
+        // Black Info at Top
+        mainLayout.getChildren().add(blackInfo);
+
+        // Board Container
+        mainLayout.getChildren().add(boardContainer);
+        VBox.setVgrow(boardContainer, javafx.scene.layout.Priority.ALWAYS); // Ensure board takes available space
+
+        // Red Info below board
+        mainLayout.getChildren().add(redInfo);
+
+        // Set center of root to this new layout
+        root.setCenter(mainLayout);
 
         // Controls
         javafx.scene.layout.HBox controls = new javafx.scene.layout.HBox(15);
@@ -171,8 +224,12 @@ public class XiangqiApp extends Application {
 
         Scene scene = new Scene(root, 1024, 768); // Set default size to ensure layout triggers
         // Load CSS
-        // Load CSS
-        scene.getStylesheets().add(getClass().getResource("css/styles.css").toExternalForm());
+        java.net.URL cssResource = getClass().getResource("css/styles.css");
+        if (cssResource != null) {
+            scene.getStylesheets().add(cssResource.toExternalForm());
+        } else {
+            System.err.println("Warning: CSS file not found: css/styles.css");
+        }
 
         primaryStage.setTitle("Cờ Tướng Online - Professional Edition");
         primaryStage.setScene(scene);

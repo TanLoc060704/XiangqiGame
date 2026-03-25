@@ -283,4 +283,43 @@ public class Board {
         }
         return newBoard;
     }
+
+    public String getFen(PieceColor turnColor) {
+        StringBuilder sb = new StringBuilder();
+        for (int y = 0; y < ROWS; y++) {
+            int emptyCount = 0;
+            for (int x = 0; x < COLS; x++) {
+                Piece p = grid[x][y];
+                if (p == null) {
+                    emptyCount++;
+                } else {
+                    if (emptyCount > 0) {
+                        sb.append(emptyCount);
+                        emptyCount = 0;
+                    }
+                    sb.append(getFenChar(p));
+                }
+            }
+            if (emptyCount > 0) sb.append(emptyCount);
+            if (y < ROWS - 1) sb.append("/");
+        }
+        sb.append(" ");
+        sb.append(turnColor == PieceColor.RED ? "w" : "b");
+        return sb.toString();
+    }
+
+    private char getFenChar(Piece p) {
+        char c;
+        switch (p.getType()) {
+            case GENERAL: c = 'k'; break;
+            case ADVISOR: c = 'a'; break;
+            case ELEPHANT: c = 'b'; break;
+            case HORSE: c = 'n'; break;
+            case CHARIOT: c = 'r'; break;
+            case CANNON: c = 'c'; break;
+            case SOLDIER: c = 'p'; break;
+            default: c = '?';
+        }
+        return p.getColor() == PieceColor.RED ? Character.toUpperCase(c) : c;
+    }
 }

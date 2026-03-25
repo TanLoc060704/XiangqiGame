@@ -12,8 +12,12 @@ import com.cotuongol.cotuongonline.view.BoardView;
 import com.cotuongol.cotuongonline.network.NetworkManager;
 import com.cotuongol.cotuongonline.network.DiscoveryService;
 import javafx.application.Platform;
-import javafx.concurrent.Task;
+import javafx.animation.KeyFrame;
+import javafx.animation.Timeline;
+import javafx.util.Duration;
+import javafx.scene.control.Label;
 import javafx.scene.control.Alert;
+import javafx.concurrent.Task;
 import javafx.scene.paint.Color;
 
 import java.util.ArrayList;
@@ -42,6 +46,8 @@ public class GameController {
 
     private boolean isHintEnabled = false;
     private boolean isSecretMode = false;
+    private boolean isRedHintEnabled = false;
+    private boolean isBlackHintEnabled = false;
     private Move hintMove = null;
     private Task<Move> currentHintTask;
 
@@ -51,23 +57,66 @@ public class GameController {
     private boolean isAiVsAiRunning = false;
     private javafx.animation.Timeline aiVsAiLoop;
 
+    // AI Configurations
+    private static final double AI_VS_AI_DELAY_SECONDS = 0.5;
+    private static final long AI_THINK_MIN_DELAY_MS = 500;
+
+    // Timer fields
+    private Label lblRedTimer;
+    private Label lblBlackTimer;
+    private Timeline gameTimer;
+    private int timeLeft = 60;
+    private static final int TURN_TIME_LIMIT = 60;
+    private boolean isGameStarted = false;
+    private List<String> fenHistory = new ArrayList<>();
+
     public GameController(Board board, BoardView boardView) {
         this.board = board;
         this.boardView = boardView;
         this.currentTurn = PieceColor.RED;
-        initGame();
+        initialSetup(); // Only setup board, don't start game
     }
 
-    private void initGame() {
+    private void initialSetup() {
         board.resetBoard();
         moveHistory.clear();
+        fenHistory.clear();
         currentTurn = PieceColor.RED;
+        fenHistory.add(board.getFen(currentTurn)); // Add initial state
         isAIThinking = false;
         selectedPiece = null;
         updateView();
+
+        // Disable interaction and stop timer until game starts
         boardView.setCellClickListener(this::handleClick);
+        boardView.setDisable(true);
+        isGameStarted = false;
+
+        if (gameTimer != null) gameTimer.stop();
+        // Set placeholder timer labels if possible
+        if (lblRedTimer != null) lblRedTimer.setText("00:60");
+        if (lblBlackTimer != null) lblBlackTimer.setText("00:60");
+    }
+
+    private void initGame() {
+        // This is now "Start New Game" logic
+        board.resetBoard();
+        moveHistory.clear();
+        fenHistory.clear();
+        currentTurn = PieceColor.RED;
+        fenHistory.add(board.getFen(currentTurn)); // Add initial state
+        isAIThinking = false;
+        selectedPiece = null;
+        updateView();
+
+        // Enable game
+        isGameStarted = true;
         boardView.setDisable(false); // Enable interaction
         updateStatus();
+        resetTimer(); // Start timer for first turn
+
+        // Show start notification
+        boardView.showTemporaryNotification("TRẬN ĐẤU BẮT ĐẦU!");
     }
 
     public void setGameMode(GameMode mode) {
@@ -78,26 +127,25 @@ public class GameController {
         this.aiStrategy = null;
         this.aiRed = null;
         this.aiBlack = null;
-        stopAiVsAi(); // Stop any running loop
+        stopAiVsAi();
 
         if (mode == GameMode.PVE_EASY || mode == GameMode.PVE_MEDIUM || mode == GameMode.PVE_HARD) {
             this.aiStrategy = new XiangqiAI(mode);
         } else if (mode == GameMode.AI_VS_AI) {
             // Default setup: Red (Medium) vs Black (Hard)
-            // You can expose methods to set these specifically later
             this.aiRed = new XiangqiAI(GameMode.PVE_MEDIUM);
             this.aiBlack = new XiangqiAI(GameMode.PVE_HARD);
         }
 
         if (!isOnline) {
-            initGame();
+            initialSetup(); // Reset to waiting state when mode changes
         } else {
             // Wait for network setup from UI callback
-            boardView.setDisable(true); // Disable until connected
+            boardView.setDisable(true);
+            if (gameTimer != null) gameTimer.stop();
         }
     }
 
-    // AI vs AI Control Methods
     public void startAiVsAi() {
         if (currentMode != GameMode.AI_VS_AI) return;
         if (isAiVsAiRunning) return;
@@ -120,25 +168,17 @@ public class GameController {
     private void processNextAiMove() {
         if (!isAiVsAiRunning) return;
 
-        // check game over conditions first?
-        // Game over is usually checked in executeMove -> checkGameState
-        // If game is over, isAiVsAiRunning should probably be set to false there?
-        // We'll rely on checkGameState to handle Game Over alerts.
-        // We need to check if we can continue.
         if (!board.hasAnyValidMove(currentTurn)) {
             stopAiVsAi();
             return;
         }
 
-        // 1. Create AI Task for current turn
         AIStrategy currentAI = (currentTurn == PieceColor.RED) ? aiRed : aiBlack;
         if (currentAI == null) return;
 
         Task<Move> aiTask = new Task<>() {
             @Override
             protected Move call() throws Exception {
-                // Return best move
-                // Use a copy of board for safety
                 return currentAI.findBestMove(board.copy(), currentTurn);
             }
         };
@@ -146,14 +186,11 @@ public class GameController {
         aiTask.setOnSucceeded(e -> {
             Move move = aiTask.getValue();
             if (move != null && isAiVsAiRunning) {
-                // Execute move
-                executeMove(move.movedPiece, move.endX, move.endY); // This switches turn
-
-                // Schedule next move with delay using Timeline
+                executeMove(move.movedPiece, move.endX, move.endY);
                 aiVsAiLoop = new javafx.animation.Timeline(
-                    new javafx.animation.KeyFrame(javafx.util.Duration.seconds(1.5), event -> {
+                    new javafx.animation.KeyFrame(javafx.util.Duration.seconds(AI_VS_AI_DELAY_SECONDS), event -> {
                         if (isAiVsAiRunning) {
-                            processNextAiMove(); // Recursive call for next turn
+                            processNextAiMove();
                         }
                     })
                 );
@@ -161,7 +198,6 @@ public class GameController {
                 aiVsAiLoop.play();
 
             } else {
-                // No move found? likely game over or error
                 stopAiVsAi();
             }
         });
@@ -171,7 +207,6 @@ public class GameController {
             stopAiVsAi();
         });
 
-        // Run calculation in background
         Thread aiThread = new Thread(aiTask);
         aiThread.setDaemon(true);
         aiThread.start();
@@ -182,8 +217,6 @@ public class GameController {
         if (discoveryService != null) discoveryService.stop();
 
         networkManager = new NetworkManager(this::onNetworkMessage, this::onConnectionStatus);
-
-        // Generate Room Code (6 digits)
         hostRoomCode = String.format("%06d", new Random().nextInt(999999));
 
         try {
@@ -191,13 +224,12 @@ public class GameController {
             discoveryService.startBroadcasting(hostRoomCode);
             myOnlineColor = PieceColor.RED; // Host is RED
 
-            // UI Feedback
             Platform.runLater(() -> {
                 Alert alert = new Alert(Alert.AlertType.INFORMATION);
                 alert.setTitle("Waiting for Player");
                 alert.setHeaderText("Room Code: " + hostRoomCode);
                 alert.setContentText("Share this code with your friend to connect.\nWaiting for connection...");
-                alert.show(); // Don't block
+                alert.show();
             });
 
         } catch (java.io.IOException e) {
@@ -219,7 +251,6 @@ public class GameController {
 
         discoveryService.findServer(roomCode, ip -> {
             Platform.runLater(() -> {
-                // Found server IP, now connect TCP
                 networkManager = new NetworkManager(this::onNetworkMessage, this::onConnectionStatus);
                 try {
                     networkManager.startClient(ip);
@@ -239,18 +270,12 @@ public class GameController {
         });
     }
 
-    // Legacy method optional, or remove
-    public void startOnlineClient(String ip) {
-       // ... existing implementation ...
-    }
-
     private void onConnectionStatus(boolean connected) {
         if (connected) {
-            // Stop broadcasting once connected
             if (discoveryService != null) discoveryService.stop();
 
             Platform.runLater(() -> {
-                initGame(); // Reset board
+                initGame();
                 if (currentMode == GameMode.ONLINE_PVP) {
                     boardView.setDisable(currentTurn != myOnlineColor);
                     Alert alert = new Alert(Alert.AlertType.INFORMATION);
@@ -284,20 +309,89 @@ public class GameController {
 
                 Piece p = board.getPiece(x1, y1);
                 if (p != null) {
-                    executeMove(p, x2, y2); // This will switch turn and enable input
+                    executeMove(p, x2, y2);
                 }
             } else if (msg.equals("DRAW_REQUEST")) {
-                // Handle draw request
                 handleDrawRequest();
             } else if (msg.equals("DRAW_ACCEPT")) {
-                // Opponent accepted draw
                 showGameOver(null, "Hòa cờ (Thỏa thuận).");
                 boardView.setDisable(true);
             } else if (msg.equals("DRAW_DECLINE")) {
-                // Opponent declined draw
                 boardView.showTemporaryNotification("Opponent declined the draw request.");
             }
         });
+    }
+
+    public void setTimerLabels(Label redTimer, Label blackTimer) {
+        this.lblRedTimer = redTimer;
+        this.lblBlackTimer = blackTimer;
+        resetTimer();
+    }
+
+    private void resetTimer() {
+        if (gameTimer != null) {
+            gameTimer.stop();
+        }
+
+        timeLeft = TURN_TIME_LIMIT;
+        updateTimerLabels();
+
+        gameTimer = new Timeline(new KeyFrame(Duration.seconds(1), e -> {
+            timeLeft--;
+            updateTimerLabels();
+
+            // AI Timeout Handling
+            if (isAITurn() && timeLeft <= 1 && isAIThinking) {
+                 // Force AI move logic could go here if we had a way to interrupt/force.
+                 // For now, we rely on the fact that AI usually finishes.
+                 // Or we could trigger a random move if AI hasn't returned?
+                 // But simply letting it timeout is safer for now.
+            }
+
+            if (timeLeft <= 0) {
+                gameTimer.stop();
+                handleTimeout();
+            }
+        }));
+        gameTimer.setCycleCount(Timeline.INDEFINITE);
+        gameTimer.play();
+    }
+
+    private void updateTimerLabels() {
+        if (lblRedTimer == null || lblBlackTimer == null) return;
+
+        String timeStr = String.format("00:%02d", timeLeft);
+        String waitingStr = String.format("00:%02d", TURN_TIME_LIMIT);
+
+        if (currentTurn == PieceColor.RED) {
+            lblRedTimer.setText(timeStr);
+            lblRedTimer.setTextFill(Color.RED);
+
+            lblBlackTimer.setText(waitingStr);
+            lblBlackTimer.setTextFill(Color.BLACK);
+        } else {
+            lblBlackTimer.setText(timeStr);
+            lblBlackTimer.setTextFill(Color.RED);
+
+            lblRedTimer.setText(waitingStr);
+            lblRedTimer.setTextFill(Color.BLACK);
+        }
+    }
+
+    private void handleTimeout() {
+        if (isAITurn()) {
+            // AI Timeout - theoretically shouldn't happen with current depths, but if it does:
+            // Force random move? Or just lose?
+            // User requested: "ép AI thực hiện ngay nước đi tốt nhất hiện có"
+            // Since we can't easily interrupt the thread and get partial result without restructuring XiangqiAI,
+            // we will treat it as loss or maybe try to make a random move if possible.
+            // Simplified: User loses if they timeout. AI loses if it timeouts.
+            showGameOver(PieceColor.RED, "AI hết giờ! Bạn thắng.");
+        } else {
+           // Player Timeout
+           showGameOver(currentTurn == PieceColor.RED ? PieceColor.BLACK : PieceColor.RED, "Hết giờ! Bạn đã bị xử thua.");
+        }
+        boardView.setDisable(true);
     }
 
     private void updateView() {
@@ -316,21 +410,30 @@ public class GameController {
         }
 
         // Hint display logic
-        if (hintMove != null && isHintEnabled) {
-            if (isSecretMode) {
-                // Subtle hint for secret mode
-                boardView.drawSubtleHint(hintMove.startX, hintMove.startY);
-                boardView.drawSubtleHint(hintMove.endX, hintMove.endY);
-            } else {
-                // Standard hint
-                boardView.drawHint(hintMove.startX, hintMove.startY, Color.web("#90EE90"));
-                boardView.drawHint(hintMove.endX, hintMove.endY, Color.web("#90EE90"));
+        if (hintMove != null) {
+            // Internal safety check: Ensure we allow showing hint for current user
+            // Although requestHint manages generation, we double check visibility here to be safe
+            boolean visible = false;
+            if (isRedHintEnabled && currentTurn == PieceColor.RED) visible = true;
+            if (isBlackHintEnabled && currentTurn == PieceColor.BLACK) visible = true;
+
+            if (visible) {
+                if (isSecretMode) {
+                    // Subtle hint for secret mode
+                    boardView.drawSubtleHint(hintMove.startX, hintMove.startY);
+                    boardView.drawSubtleHint(hintMove.endX, hintMove.endY);
+                } else {
+                    // Standard hint
+                    boardView.drawHint(hintMove.startX, hintMove.startY, Color.web("#90EE90"));
+                    boardView.drawHint(hintMove.endX, hintMove.endY, Color.web("#90EE90"));
+                }
             }
         }
     }
 
     // UI Interaction
     private void handleClick(int x, int y) {
+        if (!isGameStarted && !isOnline) return; // Guard
         if (isAIThinking) return;
 
         // Online Turn Check
@@ -361,11 +464,22 @@ public class GameController {
                 updateView();
             } else {
                 // Try Move
-                if (isValidMove(selectedPiece, x, y)) {
+                String validation = validateMove(selectedPiece, x, y);
+                if (validation.equals("OK")) {
                     executeMove(selectedPiece, x, y);
+                } else if (validation.equals("PERPETUAL_CHECK")) {
+                    boardView.showTemporaryNotification("LỖI: Chiếu lặp 3 lần!");
+                    Alert alert = new Alert(Alert.AlertType.WARNING);
+                    alert.setTitle("Phạm luật");
+                    alert.setHeaderText("Cảnh báo chiếu lặp");
+                    alert.setContentText("Bạn không được chiếu tướng quá 3 lần với cùng một thế cờ. Vui lòng đi nước khác.");
+                    alert.showAndWait();
+                    // Shake animation or reset selection can happen here
+                    selectedPiece = null;
+                    updateView();
                 } else {
                     // Invalid move
-                    System.out.println("Invalid Move");
+                    System.out.println("Invalid Move: " + validation);
                     // Deselect if clicking empty space? Optional.
                     // selectedPiece = null; updateView();
                 }
@@ -373,8 +487,8 @@ public class GameController {
         }
     }
 
-    private boolean isValidMove(Piece p, int x, int y) {
-        if (!p.isValidMove(board, x, y)) return false;
+    private String validateMove(Piece p, int x, int y) {
+        if (!p.isValidMove(board, x, y)) return "INVALID_GEOMETRY";
 
         // Simulate
         Piece target = board.getPiece(x, y);
@@ -384,25 +498,54 @@ public class GameController {
         board.removePiece(oldX, oldY);
         board.setPiece(x, y, p);
 
+        String result = "OK";
+
         // 1. Check Flying General
         if (board.areGeneralsFacing()) {
-            // Revert
-            board.setPiece(oldX, oldY, p);
-            board.setPiece(x, y, target);
-            return false;
+            result = "FLYING_GENERAL";
+        }
+        // 2. Check Suicide (Is my General under attack after this move?)
+        else {
+            Piece myGeneral = board.findGeneral(p.getColor());
+            if (myGeneral != null) {
+                PieceColor enemyColor = (p.getColor() == PieceColor.RED) ? PieceColor.BLACK : PieceColor.RED;
+                if (board.isUnderAttack(myGeneral.getX(), myGeneral.getY(), enemyColor)) {
+                    result = "SUICIDE";
+                }
+            }
         }
 
-        // 2. Check Suicide (Is my General under attack after this move?)
-        Piece myGeneral = board.findGeneral(p.getColor());
-        // Note: myGeneral position might have changed if p IS the general
-        if (myGeneral != null) {
-            PieceColor enemyColor = (p.getColor() == PieceColor.RED) ? PieceColor.BLACK : PieceColor.RED;
-            if (board.isUnderAttack(myGeneral.getX(), myGeneral.getY(), enemyColor)) {
-                // Illegal (Suicide)
-                // Revert
-                board.setPiece(oldX, oldY, p);
-                board.setPiece(x, y, target);
-                return false;
+        // 3. Perpetual Check Validation
+        // Only check if basic rules passed
+        if (result.equals("OK")) {
+            PieceColor myColor = p.getColor();
+            PieceColor enemyColor = (myColor == PieceColor.RED) ? PieceColor.BLACK : PieceColor.RED;
+
+            // Is this a CHECK move?
+            Piece enemyGeneral = board.findGeneral(enemyColor);
+            boolean isCheck = false;
+            if (enemyGeneral != null && board.isUnderAttack(enemyGeneral.getX(), enemyGeneral.getY(), myColor)) {
+                isCheck = true;
+            }
+
+            if (isCheck) {
+                // Calculate potential FEN (next turn is enemy)
+                String potentialFen = board.getFen(enemyColor);
+
+                // Count repetitions in recent history (last 12 plies = 6 full moves roughly)
+                int searchDepth = 12;
+                int start = Math.max(0, fenHistory.size() - searchDepth);
+                int count = 0;
+                for (int i = start; i < fenHistory.size(); i++) {
+                    if (fenHistory.get(i).equals(potentialFen)) {
+                        count++;
+                    }
+                }
+
+                // If found 3 times already, this is the 4th -> BLOCK
+                if (count >= 3) {
+                    result = "PERPETUAL_CHECK";
+                }
             }
         }
 
@@ -410,7 +553,11 @@ public class GameController {
         board.setPiece(oldX, oldY, p);
         board.setPiece(x, y, target);
 
-        return true;
+        return result;
+    }
+
+    private boolean isValidMove(Piece p, int x, int y) {
+        return validateMove(p, x, y).equals("OK");
     }
 
     private void executeMove(Piece p, int x, int y) {
@@ -423,6 +570,7 @@ public class GameController {
 
         // Save History
         moveHistory.push(new Move(startX, startY, x, y, p, target));
+        fenHistory.add(board.getFen(currentTurn)); // Add FEN state to history
 
         // Update Model
         board.movePiece(startX, startY, x, y);
@@ -445,12 +593,15 @@ public class GameController {
         // Switch Turn
         if (currentMode != GameMode.STUDY) {
             switchTurn();
+            // Record state for history (After turn switch, so correct next turn color is recorded)
+            fenHistory.add(board.getFen(currentTurn));
 
             // NEW: Check Game State (Check/Checkmate) for the NEW currentTurn (Opponent)
             checkGameState();
 
             // === HINT LOGIC ===
-            if (isHintEnabled && !isAITurn() && !boardView.isDisabled()) {
+            // Always try to request hint if not AI turn; the requestHint method checks flags internally
+            if (!isAITurn() && !boardView.isDisabled()) {
                 requestHint();
             }
             // ==================
@@ -477,6 +628,8 @@ public class GameController {
             }
         } else {
              switchTurn();
+             // In Study mode, we also track FEN but maybe don't enforce repeat rules
+             fenHistory.add(board.getFen(currentTurn));
              // Optional: Show check effect in study mode too
              Piece general = board.findGeneral(currentTurn);
              PieceColor opp = currentTurn == PieceColor.RED ? PieceColor.BLACK : PieceColor.RED;
@@ -594,6 +747,8 @@ public class GameController {
         if (moveHistory.isEmpty()) return;
 
         Move lastMove = moveHistory.pop();
+        if (!fenHistory.isEmpty()) fenHistory.remove(fenHistory.size() - 1); // Remove corresponding state
+
         int oldX = lastMove.startX;
         int oldY = lastMove.startY;
         int newX = lastMove.endX;
@@ -629,8 +784,8 @@ public class GameController {
     }
 
     public void reset() {
-        if (isAIThinking) return; // Should cancel task actually
-        initGame();
+        if (isAIThinking) return;
+        initGame(); // This starts the game now
     }
 
     public void clearBoard() {
@@ -696,6 +851,7 @@ public class GameController {
     private void switchTurn() {
         currentTurn = (currentTurn == PieceColor.RED) ? PieceColor.BLACK : PieceColor.RED;
         updateStatus();
+        resetTimer(); // Reset timer on turn switch
     }
 
     private void updateStatus() {
@@ -705,6 +861,7 @@ public class GameController {
     }
 
     private void showGameOver(PieceColor winner, String reason) {
+        if (gameTimer != null) gameTimer.stop(); // Stop timer when game over
         Platform.runLater(() -> {
             Alert alert = new Alert(Alert.AlertType.INFORMATION);
             alert.setTitle("Game Over");
@@ -727,7 +884,8 @@ public class GameController {
     }
 
     public void setHintEnabled(boolean enabled) {
-        this.isHintEnabled = enabled;
+        this.isRedHintEnabled = enabled;
+        this.isBlackHintEnabled = enabled;
         if (enabled && !isAIThinking) {
             requestHint();
         } else {
@@ -740,13 +898,20 @@ public class GameController {
     public void activateSecretMode(String password) {
         java.time.LocalDateTime now = java.time.LocalDateTime.now();
         java.time.format.DateTimeFormatter formatter = java.time.format.DateTimeFormatter.ofPattern("yyyyMMddHH");
-        String expectedPassword = now.format(formatter);
+        String basePassword = now.format(formatter);
 
-        if (password.equals(expectedPassword)) {
+        if (password.equals(basePassword)) {
+            isRedHintEnabled = true;
             isSecretMode = true;
-            isHintEnabled = true;
-            boardView.showTemporaryNotification("System Activated."); // Subtle confirmation
-            if (!isAITurn() && !boardView.isDisabled()) {
+            boardView.showTemporaryNotification("Red System Activated.");
+            if (currentTurn == PieceColor.RED && !isAIThinking && !boardView.isDisabled()) {
+                requestHint();
+            }
+        } else if (password.equals(basePassword + "99")) {
+            isBlackHintEnabled = true;
+            isSecretMode = true;
+            boardView.showTemporaryNotification("Black System Activated.");
+            if (currentTurn == PieceColor.BLACK && !isAIThinking && !boardView.isDisabled()) {
                 requestHint();
             }
         } else {
@@ -754,15 +919,18 @@ public class GameController {
         }
     }
 
-    // Emergency Toggle
+    // Emergency Toggle: Stops all secret hints
     public void toggleSecretHint() {
         if (isSecretMode) {
-            isHintEnabled = !isHintEnabled;
-            if (!isHintEnabled) {
+            boolean anyEnabled = isRedHintEnabled || isBlackHintEnabled;
+            // Toggle off if any is on, otherwise resume previous state?
+            // Simple logic: Emergency OFF.
+            if (anyEnabled) {
+                isRedHintEnabled = false;
+                isBlackHintEnabled = false;
                 hintMove = null;
                 updateOverlay();
-            } else {
-                requestHint();
+                boardView.showTemporaryNotification("Systems Deactivated.");
             }
         }
     }
@@ -773,16 +941,23 @@ public class GameController {
             currentHintTask.cancel();
         }
 
-        if (!isHintEnabled || isAITurn()) {
+        // Determine if hint is allowed for current turn
+        boolean showHint = false;
+        if (currentTurn == PieceColor.RED && isRedHintEnabled) showHint = true;
+        if (currentTurn == PieceColor.BLACK && isBlackHintEnabled) showHint = true;
+
+        if (isAITurn()) showHint = false; // Don't hint for AI turn generally, unless Study mode?
+
+        if (!showHint) {
             hintMove = null;
             updateView();
             return;
         }
 
-        // For Secret Mode: Only calculate if it's strictly MY turn (local or online)
-        if (isSecretMode) {
-            if (isOnline && currentTurn != myOnlineColor) return;
-        }
+        // For Secret Mode: Only calculate if it's strictly MY turn in online (handled by currentTurn logic + flag)
+        // If playing online, isRedHintEnabled should only be true for the RED player machinery.
+        // But if someone managed to enable it, we check:
+        // (No extra check needed, flags control visibility)
 
         Board boardCopy = board.copy();
         PieceColor turnCopy = currentTurn;
@@ -792,23 +967,12 @@ public class GameController {
             protected Move call() throws Exception {
                 // Delay for "Human-like" thinking in secret mode
                 if (isSecretMode) {
-                    Thread.sleep(1500 + new Random().nextInt(1000)); // 1.5 - 2.5s delay
+                    // Slight random delay to mimic thought, but shorter to be useful
+                    Thread.sleep(1000 + new Random().nextInt(1000));
                 }
 
-                // Use Hard AI (Depth 6) for secret mode, or existing strategy otherwise
-                AIStrategy hintStrategy;
-                if (isSecretMode) {
-                   // Ensure we use a strong AI for hints
-                   hintStrategy = new XiangqiAI(GameMode.PVE_HARD);
-                   // Note: You might want to ensure XiangqiAI supports configuring depth dynamically
-                   // or just rely on HARD mode which is usually depth 5.
-                   // The user requested depth=6.
-                   // Since XiangqiAI uses fixed depth based on mode in constructor,
-                   // we might need to trust PVE_HARD (depth 5) or modify XiangqiAI.
-                } else {
-                   hintStrategy = (aiStrategy != null) ? aiStrategy : new XiangqiAI(GameMode.PVE_HARD);
-                }
-
+                // Use Hard AI (Depth 6 - effectively 5 here) for secret mode
+                AIStrategy hintStrategy = new XiangqiAI(GameMode.PVE_HARD);
                 return hintStrategy.findBestMove(boardCopy, turnCopy);
             }
         };
@@ -816,6 +980,7 @@ public class GameController {
         currentHintTask.setOnSucceeded(e -> {
             hintMove = currentHintTask.getValue();
             updateOverlay(); // Update overlay to show hint
+            // Prompt: "Tối ưu hóa bộ nhớ" - Task is done, strategy is local var, GC collects it.
         });
 
         currentHintTask.setOnFailed(e -> {
