@@ -19,6 +19,8 @@ public class BoardView extends StackPane {
 
     private java.util.Map<Piece, PieceView> pieceMap = new java.util.HashMap<>();
 
+    private boolean isFlipped = false; // Track board orientation
+
     public interface CellClickListener {
         void onCellClick(int x, int y);
     }
@@ -37,10 +39,11 @@ public class BoardView extends StackPane {
         canvas.heightProperty().bind(this.heightProperty());
 
         // Panes in StackPane fill area by default, but let's be sure mouse events work
-        overlayPane.setPickOnBounds(false); // Let clicks pass through if needed, but we catch on StackPane
+        overlayPane.setMouseTransparent(true); // Ensure overlay never blocks clicks
         piecesPane.setPickOnBounds(false);
 
-        this.getChildren().addAll(canvas, overlayPane, piecesPane);
+        // Put overlayPane LAST (on top) so hints are drawn over pieces
+        this.getChildren().addAll(canvas, piecesPane, overlayPane);
 
         // Initial draw and redraw on resize
         this.widthProperty().addListener(e -> draw());
@@ -86,6 +89,19 @@ public class BoardView extends StackPane {
 
     public void setCellClickListener(CellClickListener listener) {
         this.listener = listener;
+    }
+
+    public void setFlipped(boolean flipped) {
+        this.isFlipped = flipped;
+        draw();
+    }
+
+    private int getRenderCol(int col) {
+        return isFlipped ? (Board.COLS - 1 - col) : col;
+    }
+
+    private int getRenderRow(int row) {
+        return isFlipped ? (Board.ROWS - 1 - row) : row;
     }
 
     private void draw() {
@@ -278,9 +294,12 @@ public class BoardView extends StackPane {
 
         double size = Math.min(cellW, cellH) * 0.15; // Very small dot
 
+        // Make the hint more visible for debugging/usage but still small
         javafx.scene.shape.Circle dot = new javafx.scene.shape.Circle(cx + cellW*0.35, cy + cellH*0.35, size);
-        dot.setFill(Color.gray(0.5, 0.4)); // Grey with low opacity
-        dot.setStroke(Color.TRANSPARENT);
+        dot.setFill(Color.LIGHTGREEN); // Changed from grey to green for visibility
+        dot.setOpacity(0.8); // Increased opacity
+        dot.setStroke(Color.BLACK);
+        dot.setStrokeWidth(0.5);
 
         overlayPane.getChildren().add(dot);
     }
@@ -332,8 +351,12 @@ public class BoardView extends StackPane {
         if(w==0) return;
         double cellW = w / 9.0;
         double cellH = h / 10.0;
-        double cx = (col + 0.5) * cellW;
-        double cy = (row + 0.5) * cellH;
+
+        int rCol = getRenderCol(col);
+        int rRow = getRenderRow(row);
+
+        double cx = (rCol + 0.5) * cellW;
+        double cy = (rRow + 0.5) * cellH;
 
         double size = Math.min(cellW, cellH);
 
@@ -353,8 +376,12 @@ public class BoardView extends StackPane {
         if(w==0) return;
         double cellW = w / 9.0;
         double cellH = h / 10.0;
-        double cx = (col + 0.5) * cellW;
-        double cy = (row + 0.5) * cellH;
+
+        int rCol = getRenderCol(col);
+        int rRow = getRenderRow(row);
+
+        double cx = (rCol + 0.5) * cellW;
+        double cy = (rRow + 0.5) * cellH;
 
         double size = Math.min(cellW, cellH) * 0.9;
 

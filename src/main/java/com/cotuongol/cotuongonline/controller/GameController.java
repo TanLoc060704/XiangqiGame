@@ -70,6 +70,9 @@ public class GameController {
     private boolean isGameStarted = false;
     private List<String> fenHistory = new ArrayList<>();
 
+    // Flip board fields
+    private java.util.function.Consumer<Boolean> onFlipChange; // Add this field
+
     public GameController(Board board, BoardView boardView) {
         this.board = board;
         this.boardView = boardView;
@@ -108,6 +111,11 @@ public class GameController {
         isAIThinking = false;
         selectedPiece = null;
         updateView();
+
+        // Reset flip
+        if (!isOnline) {
+            setBoardFlipped(false);
+        }
 
         // Enable game
         isGameStarted = true;
@@ -418,15 +426,9 @@ public class GameController {
             if (isBlackHintEnabled && currentTurn == PieceColor.BLACK) visible = true;
 
             if (visible) {
-                if (isSecretMode) {
-                    // Subtle hint for secret mode
-                    boardView.drawSubtleHint(hintMove.startX, hintMove.startY);
-                    boardView.drawSubtleHint(hintMove.endX, hintMove.endY);
-                } else {
-                    // Standard hint
-                    boardView.drawHint(hintMove.startX, hintMove.startY, Color.web("#90EE90"));
-                    boardView.drawHint(hintMove.endX, hintMove.endY, Color.web("#90EE90"));
-                }
+                // Always use Standard hint (Ring/Highlight) as requested
+                boardView.drawHint(hintMove.startX, hintMove.startY, Color.web("#90EE90"));
+                boardView.drawHint(hintMove.endX, hintMove.endY, Color.web("#90EE90"));
             }
         }
     }
@@ -477,6 +479,11 @@ public class GameController {
                     // Shake animation or reset selection can happen here
                     selectedPiece = null;
                     updateView();
+                } else if (validation.equals("FLYING_GENERAL")) {
+                    boardView.showTemporaryNotification("LỖI: Tướng lộ mặt!");
+                    // Optional: Shake effect or specific alert
+                } else if (validation.equals("SUICIDE")) {
+                    boardView.showTemporaryNotification("LỖI: Tướng sẽ bị chiếu!");
                 } else {
                     // Invalid move
                     System.out.println("Invalid Move: " + validation);
@@ -848,6 +855,17 @@ public class GameController {
         });
     }
 
+    public void setOnFlipChange(java.util.function.Consumer<Boolean> listener) {
+        this.onFlipChange = listener;
+    }
+
+    public void setBoardFlipped(boolean flipped) {
+        boardView.setFlipped(flipped);
+        if (onFlipChange != null) {
+            onFlipChange.accept(flipped);
+        }
+    }
+
     private void switchTurn() {
         currentTurn = (currentTurn == PieceColor.RED) ? PieceColor.BLACK : PieceColor.RED;
         updateStatus();
@@ -897,20 +915,23 @@ public class GameController {
     // Secret Mode Activation
     public void activateSecretMode(String password) {
         java.time.LocalDateTime now = java.time.LocalDateTime.now();
-        java.time.format.DateTimeFormatter formatter = java.time.format.DateTimeFormatter.ofPattern("yyyyMMddHH");
+        java.time.format.DateTimeFormatter formatter = java.time.format.DateTimeFormatter.ofPattern("yyMMddHH");
         String basePassword = now.format(formatter);
+        System.out.println("DEBUG: Generated Password for Secret Mode: " + basePassword);
 
         if (password.equals(basePassword)) {
             isRedHintEnabled = true;
+            isBlackHintEnabled = false; // Exclusive for Red
             isSecretMode = true;
-            boardView.showTemporaryNotification("Red System Activated.");
+            boardView.showTemporaryNotification("Red Hint System Activated.");
             if (currentTurn == PieceColor.RED && !isAIThinking && !boardView.isDisabled()) {
                 requestHint();
             }
         } else if (password.equals(basePassword + "99")) {
             isBlackHintEnabled = true;
+            isRedHintEnabled = false; // Exclusive for Black
             isSecretMode = true;
-            boardView.showTemporaryNotification("Black System Activated.");
+            boardView.showTemporaryNotification("Black Hint System Activated.");
             if (currentTurn == PieceColor.BLACK && !isAIThinking && !boardView.isDisabled()) {
                 requestHint();
             }

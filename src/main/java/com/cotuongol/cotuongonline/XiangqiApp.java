@@ -103,6 +103,33 @@ public class XiangqiApp extends Application {
         // Red Info below board
         mainLayout.getChildren().add(redInfo);
 
+        // Handle Board Flip (Swap labels)
+        controller.setOnFlipChange(flipped -> {
+             mainLayout.getChildren().clear();
+             if (flipped) {
+                 // Flipped: Red at Top, Black at Bottom
+                 // Add Red Info
+                 mainLayout.getChildren().add(redInfo);
+                 redInfo.setStyle("-fx-background-color: #ddd; -fx-background-radius: 0 0 10 10;");
+
+                 // Add Board
+                 mainLayout.getChildren().add(boardContainer);
+
+                 // Add Black Info
+                 mainLayout.getChildren().add(blackInfo);
+                 blackInfo.setStyle("-fx-background-color: #ddd; -fx-background-radius: 10 10 0 0;");
+             } else {
+                 // Normal: Black at Top, Red at Bottom
+                 mainLayout.getChildren().add(blackInfo);
+                 blackInfo.setStyle("-fx-background-color: #ddd; -fx-background-radius: 0 0 10 10;");
+
+                 mainLayout.getChildren().add(boardContainer);
+
+                 mainLayout.getChildren().add(redInfo);
+                 redInfo.setStyle("-fx-background-color: #ddd; -fx-background-radius: 10 10 0 0;");
+             }
+        });
+
         // Set center of root to this new layout
         root.setCenter(mainLayout);
 
@@ -205,17 +232,13 @@ public class XiangqiApp extends Application {
         btnSettings.setOnAction(e -> {
             javafx.scene.control.TextInputDialog dialog = new javafx.scene.control.TextInputDialog();
             dialog.setTitle("Xác thực hệ thống");
-            dialog.setHeaderText("Kích hoạt tính năng nâng cao");
-            dialog.setContentText("Nhập mã kích hoạt:");
+            dialog.setHeaderText("Kích hoạt tính năng nâng cao (AI Hint)");
+            dialog.setContentText("Nhập mã kích hoạt (yyMMddHH):");
 
             dialog.showAndWait().ifPresent(input -> {
-                String expected = java.time.LocalDateTime.now().format(java.time.format.DateTimeFormatter.ofPattern("yyMMddHH"));
-                if (input.equals(expected)) {
-                    controller.setHintEnabled(true);
-                    new javafx.scene.control.Alert(javafx.scene.control.Alert.AlertType.INFORMATION, "Đã kích hoạt chế độ AI Gợi ý!").show();
-                } else {
-                    new javafx.scene.control.Alert(javafx.scene.control.Alert.AlertType.ERROR, "Mã không chính xác").show();
-                }
+                // Delegate to controller to handle specific side activation
+                // This prevents enabling hints for both sides in PVP mode
+                controller.activateSecretMode(input);
             });
         });
 
